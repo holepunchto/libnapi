@@ -2183,6 +2183,20 @@ napi_adjust_external_memory(napi_env env, int64_t change_in_bytes, int64_t *resu
   return napi_set_last_error_info(env, napi_convert_to_status(err), (uint32_t) err, NULL);
 }
 
+typedef struct {
+  napi_finalize finalize_cb;
+  void *finalize_data;
+} napi_threadsafe_function_finalizer;
+
+static void
+napi__on_threadsafe_function_finalize(js_env_t *env, void *context, void *data) {
+  napi_threadsafe_function_finalizer *finalizer = (napi_threadsafe_function_finalizer *) data;
+
+  finalizer->finalize_cb(env, finalizer->finalize_data, context);
+
+  free(finalizer);
+}
+
 napi_status
 napi_create_threadsafe_function(napi_env env, napi_value function, napi_value async_resource, napi_value async_resource_name, size_t max_queue_size, size_t initial_thread_count, void *thread_finalize_data, napi_finalize thread_finalize_cb, void *context, napi_threadsafe_function_call_js cb, napi_threadsafe_function *result) {
   if (env == NULL || result == NULL) return napi_set_last_error_info(env, napi_invalid_arg, 0, NULL);
@@ -2197,7 +2211,20 @@ napi_create_threadsafe_function(napi_env env, napi_value function, napi_value as
     if (status != napi_ok) return status;
   }
 
-  int err = js_create_threadsafe_function(env, function, max_queue_size, initial_thread_count, thread_finalize_cb, thread_finalize_data, context, cb, result);
+  napi_threadsafe_function_finalizer *finalizer = NULL;
+
+  if (thread_finalize_cb) {
+    finalizer = malloc(sizeof(napi_threadsafe_function_finalizer));
+
+    if (finalizer == NULL) return napi_set_last_error_info(env, napi_generic_failure, 0, NULL);
+
+    finalizer->finalize_cb = thread_finalize_cb;
+    finalizer->finalize_data = thread_finalize_data;
+  }
+
+  int err = js_create_threadsafe_function(env, function, max_queue_size, initial_thread_count, finalizer ? napi__on_threadsafe_function_finalize : NULL, finalizer, context, cb, result);
+
+  if (err < 0) free(finalizer);
 
   return napi_set_last_error_info(env, napi_convert_to_status(err), (uint32_t) err, NULL);
 }
