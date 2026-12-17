@@ -6,6 +6,7 @@ add_test_executables(
   create-async-work-without-complete.c
   create-buffer-copy.c
   create-buffer-from-arraybuffer.c
+  create-threadsafe-function-finalize.c
   create-view-out-of-range.c
   define-properties-const-descriptors.c
   get-buffer-info-uint8array.c
